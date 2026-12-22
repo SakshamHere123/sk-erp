@@ -1,0 +1,43 @@
+# Every hour: if any screen reported an error in the last hour, or the live site does not answer,
+# open (or add to) a GitHub issue labelled "alert". GitHub emails/notifies everyone watching the repo.
+# Needs repository secret SUPABASE_DB_URL; optional repository variable SITE_URL (e.g. https://app.yourbrand.com).
+name: Problem alert
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency: alert
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Look for problems in the last hour
+        env:
+          DB: ${{ secrets.SUPABASE_DB_URL }}
+          SITE: ${{ vars.SITE_URL }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          ERR=$(psql "$DB" -At -F ' | ' -c "select c.code, e.module, count(*), max(left(regexp_replace(e.msg, '[\r\n|]+', ' ', 'g'), 140))
+                 from public.app_errors e join public.companies c on c.id = e.company_id
+                 where e.at > now() - interval '65 minutes' group by 1, 2 order by 3 desc limit 20")
+          SITE_OK=yes
+          if [ -n "${SITE:-}" ]; then curl -fsS -o /dev/null --max-time 25 "$SITE" || SITE_OK=no; fi
+          if [ -z "$ERR" ] && [ "$SITE_OK" = yes ]; then echo "All fine"; exit 0; fi
+          {
+            echo "**$(date -u '+%d %b %Y %H:%M') UTC**"
+            if [ "$SITE_OK" = no ]; then echo; echo "⚠️ The site $SITE did not answer."; fi
+            if [ -n "$ERR" ]; then
+              echo; echo "Errors reported in the last hour (company | area | how many | example):"; echo '```'; echo "$ERR"; echo '```'
+              echo "Details: portal → Users → Problems."
+            fi
+          } > body.md
+          gh label create alert -R "$REPO" --color B3261E --description "Automatic problem alert" 2>/dev/null || true
+          N=$(gh issue list -R "$REPO" --label alert --state open --json number -q '.[0].number')
+          if [ -n "$N" ]; then gh issue comment "$N" -R "$REPO" --body-file body.md
+          else gh issue create -R "$REPO" --title "Problems on the ERP" --label alert --body-file body.md; fi
