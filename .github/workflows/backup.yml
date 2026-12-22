@@ -1,0 +1,37 @@
+# Nightly encrypted backup of the LIVE database (company data + sign-in accounts), kept 30 days as a
+# download on this workflow's run page. Also keeps a free Supabase project from pausing.
+# Needs repository secrets: SUPABASE_DB_URL (live project → Connect → Session pooler) and BACKUP_PASSPHRASE.
+# If a night fails, GitHub emails the person who last changed this file.
+name: Nightly backup
+on:
+  schedule:
+    - cron: "37 20 * * *"   # 02:07 India time
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: backup
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: PostgreSQL 17 client (same version as Supabase)
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+      - name: Back up and encrypt
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          OUT_DIR: backups
+        run: bash tools/backup_db.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sk-backup-${{ github.run_number }}
+          path: backups/*.gpg
+          retention-days: 30
+          if-no-files-found: error
