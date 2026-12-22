@@ -172,14 +172,27 @@
     if(!isPlatform()) return;
     var ov = g('skCli');
     if(!ov){ ov = document.createElement('div'); ov.className = 'xov'; ov.id = 'skCli';
-      ov.innerHTML = '<div class="xmd wide"><div class="xmh"><b>Clients &amp; licences</b><button class="um-x" type="button" onclick="skCloseClients()" aria-label="Close">&times;</button></div>'
+      ov.innerHTML = '<div class="xmd wide"><div class="xmh dark"><div class="xmh-l"><button class="xbk" id="cliBack" type="button" onclick="skCliBack()" style="display:none">&larr; Back</button>'
+        + '<b id="cliT">Clients &amp; licences</b></div><button class="um-x" type="button" onclick="skCloseClients()" aria-label="Close" title="Close">&times;</button></div>'
         + '<div class="xmb" id="cliB"></div></div>';
+      ov.addEventListener('click', function(e){ if(e.target === ov) skCloseClients(); });
       document.body.appendChild(ov); }
     ov.style.display = 'flex'; cliHome();
   };
   window.skCloseClients = function(){ var o = g('skCli'); if(o) o.style.display = 'none'; };
+  /* title in the header; a Back button on every screen below the list */
+  function view(title){
+    var t = g('cliT'), bk = g('cliBack'), b = g('cliB');
+    if(t) t.textContent = title || 'Clients & licences';
+    if(bk) bk.style.display = title ? '' : 'none';
+    if(b) b.scrollTop = 0;
+  }
+  document.addEventListener('keydown', function(e){
+    var o = g('skCli'); if(e.key !== 'Escape' || !o || o.style.display === 'none') return;
+    if(g('cliBack') && g('cliBack').style.display !== 'none') skCliBack(); else skCloseClients();
+  });
   async function cliHome(){
-    var B = g('cliB'); B.innerHTML = '<div class="al-empty">Loading…</div>';
+    var B = g('cliB'); view(''); B.innerHTML = '<div class="al-empty">Loading…</div>';
     try{ CL.list = await sb('sk_platform_companies', {}) || []; CL.seller = await sb('sk_platform_seller', {}) || {}; }
     catch(e){ B.innerHTML = '<div class="al-empty">' + E(sbErr(e)) + '</div>'; return; }
     var rows = CL.list.map(function(c){
@@ -207,8 +220,8 @@
   window.skCliEdit = function(id){
     var c = id ? cliById(id) : { code: '', name: '', kind: 'client', modules: ['loom', 'warehouse', 'cutting'], users_limit: 10, valid_till: '', status: 'active', plan: {}, contact: {} };
     var p = c.plan || {}, k = c.contact || {}, own = c.kind === 'owner';
-    g('cliB').innerHTML = '<div class="um-bar"><button class="um-btn gh" type="button" onclick="skCliBack()">← Back</button></div>'
-      + '<div class="um-sec"><div class="um-st">' + (id ? 'Licence of ' + E(c.name) : 'New client company') + '</div><div class="xf-g">'
+    view(id ? 'Licence — ' + c.name : 'New client company');
+    g('cliB').innerHTML = '<div class="um-sec"><div class="um-st">' + (id ? 'Licence of ' + E(c.name) : 'New client company') + '</div><div class="xf-g">'
       + '<label class="xf">Company name<input id="ceN" value="' + E(c.name) + '"></label>'
       + '<label class="xf">Company code (typed at sign-in; small letters, numbers, dash)<input id="ceC" value="' + E(c.code) + '"' + (id ? ' disabled' : '') + ' maxlength="31" autocapitalize="off"></label>'
       + (own ? '' : '<label class="xf">Type<select id="ceK"><option value="client"' + (c.kind === 'client' ? ' selected' : '') + '>Client (paying)</option><option value="demo"' + (c.kind === 'demo' ? ' selected' : '') + '>Demo (sample data)</option></select></label>')
@@ -240,9 +253,8 @@
     catch(e){ var m = String(e && e.message); toast(/CODE_TAKEN/.test(m) ? 'This company code is already used' : sbErr(e)); }
   };
   window.skCliOwner = function(id){
-    var c = cliById(id);
-    g('cliB').innerHTML = '<div class="um-bar"><button class="um-btn gh" type="button" onclick="skCliBack()">← Back</button></div>'
-      + '<div class="um-sec"><div class="um-st">First owner of ' + E(c.name) + '</div>'
+    var c = cliById(id); view('First owner — ' + c.name);
+    g('cliB').innerHTML = '<div class="um-sec"><div class="um-st">First owner of ' + E(c.name) + '</div>'
       + '<p class="al-help">This person signs in with company code <b>' + E(c.code) + '</b>, the User ID below and this password, and can then add their own people. Give them the password in person or by phone, and ask them to change it under their name → My account.</p>'
       + '<div class="xf-g"><label class="xf">Name<input id="coN"></label><label class="xf">User ID<input id="coL" autocapitalize="off" maxlength="32"></label>'
       + '<label class="xf">First password (8+ letters and numbers)<input id="coP" type="text" autocomplete="off" maxlength="72"></label></div>'
@@ -262,10 +274,9 @@
     try{ await sb('sk_platform_demo_reset', { p_company: id }); toast('Demo data reset'); cliHome(); }catch(e){ toast(sbErr(e)); }
   };
   window.skCliSeller = function(){
-    var s = CL.seller || {};
+    var s = CL.seller || {}; view('Your seller details');
     var f = function(k, l, ta){ return '<label class="xf">' + l + (ta ? '<textarea id="sl_' + k + '" rows="3">' + E(s[k] || '') + '</textarea>' : '<input id="sl_' + k + '" value="' + E(s[k] || '') + '">') + '</label>'; };
-    g('cliB').innerHTML = '<div class="um-bar"><button class="um-btn gh" type="button" onclick="skCliBack()">← Back</button></div>'
-      + '<div class="um-sec"><div class="um-st">Your seller details (printed on invoices)</div><div class="xf-g">'
+    g('cliB').innerHTML = '<div class="um-sec"><div class="um-st">Your seller details (printed on invoices)</div><div class="xf-g">'
       + f('name', 'Seller name (e.g. Sharad Kumar)') + f('product', 'Product name shown as “Powered by …”') + f('address', 'Address', 1) + f('phone', 'Phone') + f('email', 'Email')
       + f('gstin', 'GSTIN (leave empty if not registered)') + f('pan', 'PAN (optional)') + f('upi', 'UPI ID for payment') + f('bank', 'Bank details for payment', 1)
       + f('terms', 'Invoice note (e.g. payment due within 7 days)', 1)
@@ -276,9 +287,8 @@
     try{ CL.seller = await sb('sk_platform_seller_save', { p_data: b }); toast('Saved'); await skLoadBrand(); cliHome(); }catch(e){ toast(sbErr(e)); }
   };
   window.skCliInvoice = function(id){
-    var c = cliById(id), fee = +((c.plan || {}).monthly_fee) || 0;
-    g('cliB').innerHTML = '<div class="um-bar"><button class="um-btn gh" type="button" onclick="skCliBack()">← Back</button></div>'
-      + '<div class="um-sec"><div class="um-st">New invoice for ' + E(c.name) + '</div>'
+    var c = cliById(id), fee = +((c.plan || {}).monthly_fee) || 0; view('New invoice — ' + c.name);
+    g('cliB').innerHTML = '<div class="um-sec"><div class="um-st">New invoice for ' + E(c.name) + '</div>'
       + '<p class="al-help">The invoice covers the months after the current licence end (or from today). Tick “extend licence” to move the licence end to the end of this period.</p><div class="xf-g">'
       + '<label class="xf">Months<input id="ivM" type="number" min="1" max="36" value="1" oninput="skIvAmt(' + fee + ')"></label>'
       + '<label class="xf">Amount (₹)<input id="ivA" type="number" min="0" value="' + fee + '"></label>'
@@ -296,11 +306,10 @@
     catch(e){ toast(sbErr(e)); }
   };
   window.skCliInvoices = async function(id){
-    var B = g('cliB'); B.innerHTML = '<div class="al-empty">Loading…</div>';
+    var B = g('cliB'); view(id ? 'Invoices — ' + ((cliById(id) || {}).name || '') : 'All invoices'); B.innerHTML = '<div class="al-empty">Loading…</div>';
     var L; try{ L = await sb('sk_platform_invoices', { p_company: id }) || []; }catch(e){ B.innerHTML = '<div class="al-empty">' + E(sbErr(e)) + '</div>'; return; }
     CL.inv = L;
-    B.innerHTML = '<div class="um-bar"><button class="um-btn gh" type="button" onclick="skCliBack()">← Back</button></div>'
-      + '<div class="al-list">' + (L.length ? L.map(function(i){
+    B.innerHTML = '<div class="al-list">' + (L.length ? L.map(function(i){
         return '<div class="al-row" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>' + E(i.number) + '</b><span>' + E(i.company_name) + '</span><span>' + day(i.issued_on) + '</span>'
           + '<span>' + day(i.period_from) + ' – ' + day(i.period_to) + '</span><b>' + money(i.amount) + '</b>'
           + '<label style="margin-left:auto"><input type="checkbox"' + (i.paid ? ' checked' : '') + ' onchange="skIvPaid(' + i.id + ',this.checked)"> paid</label>'
@@ -350,6 +359,11 @@
   st.textContent = '.xov{position:fixed;inset:0;background:rgba(10,25,30,.5);z-index:9000;display:flex;align-items:center;justify-content:center;padding:12px}'
     + '.xmd{background:#fff;border-radius:18px;max-width:640px;width:100%;max-height:92vh;display:flex;flex-direction:column;box-shadow:0 18px 50px rgba(0,0,0,.25)}'
     + '.xmd.wide{max-width:980px}.xmh{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid #e4eaec;font-size:16px}'
+    + '.xmh.dark{background:linear-gradient(135deg,#0f6e72,#0b5458);color:#fff;border-radius:18px 18px 0 0;border-bottom:0;position:sticky;top:0}'
+    + '.xmh-l{display:flex;align-items:center;gap:10px;min-width:0}.xmh-l b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
+    + '.xbk{min-height:36px;padding:0 12px;border-radius:10px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.12);color:#fff;font:700 13.5px Inter,system-ui,sans-serif;cursor:pointer;flex:none}'
+    + '.xbk:hover{background:rgba(255,255,255,.24)}'
+    + '@media(max-width:760px){.xov{padding:0}.xmd{max-height:100vh;height:100%;border-radius:0}.xmh.dark{border-radius:0;padding-top:30px}}'
     + '.xmb{padding:16px 20px;overflow:auto}.xmf{display:flex;gap:10px;justify-content:flex-end;padding:12px 20px;border-top:1px solid #e4eaec}'
     + '.xf-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}'
     + '.xf{display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:700;color:#5b6b78}'
