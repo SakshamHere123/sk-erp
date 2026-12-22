@@ -1,0 +1,43 @@
+# Runs on every push: script syntax, Loom merge rules, all database tests, a test build, and a scan for secret keys.
+# A red cross on GitHub means: do not deploy this version.
+name: Checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Script syntax
+        run: python3 tools/tests/check_syntax.py
+      - name: Loom merge rules
+        run: node tools/tests/test_loom_merge.js
+      - name: Database tests (01–06 + t01–t05)
+        run: bash tools/tests/run_sql_tests_local.sh
+      - name: Test build
+        run: python3 tools/build_index.py --config test --out dist
+      - name: No secret keys in the code
+        run: |
+          if grep -rIlE --exclude-dir=.git --exclude-dir=vendor 'sb_secret_[A-Za-z0-9_-]{10,}|SUPABASE_SERVICE_ROLE_KEY *= *["'"'"']?eyJ' . ; then
+            echo "A secret key is written in the code — remove it and rotate it in Supabase."; exit 1
+          fi
