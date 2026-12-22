@@ -1,0 +1,184 @@
+<!-- SK-GUARD v1 — shared by the portal and all apps (copied into each file by tools/build_index.py).
+     1) Safe text: "<" and ">" can never become page code. Typed text gets look-alike quotes (‹ ›)
+        and everything read back from storage or the server is cleaned the same way (fixes stored XSS).
+     2) Number boxes refuse negative values unless the box has data-neg.
+     3) .fld-bad marks a box that needs fixing; it clears as soon as the person types in it. -->
+<style id="sk-guard-css">
+.fld-bad{border-color:#d92d20!important;box-shadow:0 0 0 3px rgba(217,45,32,.16)!important;background:#fff8f7!important}
+#sk-guard-tip{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:2147483000;background:#1f2a37;color:#fff;
+  font:600 13px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:10px 14px;border-radius:10px;
+  box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:88vw;text-align:center;opacity:0;transition:opacity .18s;pointer-events:none}
+#sk-guard-tip.on{opacity:1}
+
+/* G9: one font on screen in every app (printed reports keep their own fonts) */
+@media screen{
+  html body{font-family:'Inter',system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif!important}
+  html body :where(div,span,p,td,th,label,button,input,select,textarea,b,strong,small,em,h1,h2,h3,h4,h5,li,a,option,summary){font-family:inherit!important}
+}
+/* G5: on phones every button and box is big enough to tap */
+@media screen and (max-width:760px){
+  html body :where(button,.btn,select,input:not([type=checkbox]):not([type=radio]):not([type=range]),textarea):not(:where(td,th) *){min-height:42px}
+  html body :where(input,select,textarea):not(:where(td,th) *){font-size:16px!important}
+}
+
+/* G6 phone tables */
+@media screen and (max-width:760px){ .skp-hide{display:none!important} tr.skp-row{cursor:pointer} tr.skp-row td:first-child{position:relative;padding-left:18px!important}
+  tr.skp-row td:first-child::before{content:'\203A';position:absolute;left:5px;top:50%;transform:translateY(-50%);color:#0F6E72;font-weight:800} }
+#skpSheet{position:fixed;inset:0;background:rgba(10,20,30,.45);z-index:100000;display:flex;align-items:flex-end}
+#skpSheet .skp-b{background:#fff;width:100%;max-height:80vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px 16px 24px;box-shadow:0 -6px 24px rgba(0,0,0,.2)}
+#skpSheet .skp-g{display:grid;grid-template-columns:minmax(110px,40%) 1fr;gap:8px 12px;font-size:14px}
+#skpSheet .skp-g b{color:#5b6b78;font-weight:600}
+</style>
+<script id="sk-guard-js">
+(function(){
+  if(window.__skGuard) return; window.__skGuard=1;
+  var MAP={'<':'\u2039','>':'\u203A'};
+  function clean(s){ return (typeof s==='string' && (s.indexOf('<')>=0 || s.indexOf('>')>=0)) ? s.replace(/[<>]/g,function(c){ return MAP[c]; }) : s; }
+  window.skClean=clean;
+
+  /* 1a) everything parsed from storage, sync or the server */
+  var P=JSON.parse;
+  JSON.parse=function(t,rv){
+    return P.call(JSON,t,function(k,v){ v=clean(v); return rv? rv.call(this,k,v) : v; });
+  };
+  /* 1b) fetch(...).json() goes through the same cleaning */
+  try{ if(window.Response && Response.prototype.json){
+    Response.prototype.json=function(){ return this.text().then(function(t){ return JSON.parse(t); }); };
+  } }catch(e){}
+
+  /* small message near the bottom, used only by this guard */
+  var tipT=0;
+  function tip(msg){
+    try{
+      var d=document.getElementById('sk-guard-tip');
+      if(!d){ d=document.createElement('div'); d.id='sk-guard-tip'; document.body.appendChild(d); }
+      d.textContent=msg; d.classList.add('on'); clearTimeout(tipT); tipT=setTimeout(function(){ d.classList.remove('on'); },2600);
+    }catch(e){}
+  }
+  window.skTip=tip;
+
+  /* 2) what people type */
+  var TXT=/^(text|search|tel|url|email|)$/;
+  document.addEventListener('input',function(ev){
+    var el=ev.target; if(!el || !el.tagName) return;
+    if(el.classList && el.classList.contains('fld-bad') && !el._skNeg) el.classList.remove('fld-bad');
+    if(el.dataset && el.dataset.raw!=null) return;
+    var tag=el.tagName;
+    if(tag==='INPUT'){
+      var ty=(el.getAttribute('type')||'').toLowerCase();
+      if(ty==='number'){
+        if(el.dataset.neg==null && parseFloat(el.value)<0) negBlock(el);   /* pasted negative */
+        return;
+      }
+      if(ty==='password' || !TXT.test(ty)) return;
+    } else if(tag!=='TEXTAREA') return;
+    var v=el.value;
+    if(/[<>"]/.test(v)){
+      var p=el.selectionStart;
+      el.value=clean(v).replace(/"/g,'\u2033');   /* " becomes ″ (the inch mark) so it cannot break page code */
+      try{ el.setSelectionRange(p,p); }catch(e){}
+    }
+  },true);
+  /* minus in a number box: nothing is entered, the box turns red, and the digits typed straight after
+     the minus are ignored too (so "-50" never becomes "50"). Typing works again after a short pause or Backspace. */
+  function negBlock(el){
+    el.value=''; el.classList.add('fld-bad'); el._skNeg=Date.now();
+    tip('Negative numbers are not allowed here');
+  }
+  document.addEventListener('keydown',function(ev){
+    var el=ev.target;
+    if(!(el && el.tagName==='INPUT' && (el.getAttribute('type')||'').toLowerCase()==='number' && el.dataset.neg==null)) return;
+    if(ev.key==='-' || ev.key==='Subtract'){ ev.preventDefault(); negBlock(el); return; }
+    if(el._skNeg){
+      if(ev.key==='Backspace' || ev.key==='Delete' || Date.now()-el._skNeg>1200){ el._skNeg=0; return; }
+      if(ev.key.length===1){ ev.preventDefault(); el._skNeg=Date.now(); }
+    }
+  },true);
+  document.addEventListener('focusout',function(ev){ if(ev.target) ev.target._skNeg=0; },true);
+  /* B9 Danger zone: actions that wipe data need an owner/admin AND the word DELETE typed in.
+     Returns true only when both are true. */
+  function isAdminHere(){
+    try{ var w=(window.parent&&window.parent!==window)?window.parent:window; if(w.ME&&(w.ME.role==='superadmin'||w.ME.role==='admin')) return true; }catch(e){}
+    try{ var r=JSON.parse(sessionStorage.getItem('skportal_rights')||'null'); if(r&&(r.role==='admin'||r.role==='superadmin')) return true; }catch(e){}
+    return false;
+  }
+  window.skDanger=function(what, detail){
+    if(!isAdminHere()){ tip('Only an owner or admin can do this'); return false; }
+    var typed=window.prompt('\u26A0 '+what+'\n\n'+(detail||'This cannot be undone.')+'\n\nType DELETE (in capitals) to confirm:','');
+    if(typed==null) return false;
+    if(String(typed).trim()!=='DELETE'){ tip('Not confirmed \u2014 nothing was changed'); return false; }
+    return true;
+  };
+  window.skIsAdmin=isAdminHere;
+  /* the number box arrows stop at 0 too */
+  document.addEventListener('focusin',function(ev){
+    var el=ev.target;
+    if(el && el.tagName==='INPUT' && (el.getAttribute('type')||'').toLowerCase()==='number' && el.dataset.neg==null && !el.hasAttribute('min')) el.setAttribute('min','0');
+  },true);
+})();
+
+/* E5: errors on pages that had no server error log (portal, Warehouse) go to the company's error list.
+   Loom and Cutting already send theirs. At most 10 a page load, each message once. */
+(function(){
+  var page=window.SK_PAGE||''; if(page!=='portal' && page!=='warehouse') return;
+  var sent=0, seen={};
+  function report(msg, stack, src){
+    try{
+      msg=String(msg||'').slice(0,500); if(!msg || seen[msg] || sent>=10) return; seen[msg]=1; sent++;
+      if(/ResizeObserver loop|Script error\.?$/.test(msg)) return;
+      var C=window.SK_CONFIG||{}; if(!C.supabaseUrl) return;
+      fetch(C.supabaseUrl+'/rest/v1/rpc/sk_err_add',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({p_module:page,p_msg:msg,p_stack:String(stack||'').slice(0,2000),p_src:String(src||'').slice(0,260),
+          p_page:String(location.hash||'').slice(0,120),p_dev:(localStorage.getItem('sk_dev')||'').slice(0,80),p_ua:navigator.userAgent.slice(0,200)})}).catch(function(){});
+    }catch(e){}
+  }
+  window.addEventListener('error',function(e){ if(e&&e.message) report(e.message, e.error&&e.error.stack, (e.filename||'')+':'+(e.lineno||'')); });
+  window.addEventListener('unhandledrejection',function(e){ var r=e&&e.reason; report('Promise: '+(r&&r.message||r), r&&r.stack, ''); });
+  window.skReportError=report;
+})();
+
+/* G6: wide tables on a phone show 4 key columns (+ columns with buttons); tap a row for all of it */
+(function(){
+  if(window.SK_PAGE==='portal') return;
+  var MAXC=4, t=null;
+  function wide(){ return window.innerWidth<=760; }
+  function fix(){
+    if(!wide() && !document.querySelector('.skp-hide,.skp-row')) return;   /* nothing to do on a big screen */
+    var tabs=document.querySelectorAll('table');
+    for(var a=0;a<tabs.length;a++){
+      var tb=tabs[a], hr=tb.tHead&&tb.tHead.rows[0]; if(!hr) continue;
+      var n=hr.cells.length; if(n<8) continue;
+      var bad=false; for(var c=0;c<n;c++){ if(hr.cells[c].colSpan>1||hr.cells[c].rowSpan>1) bad=true; } if(bad) continue;
+      var rows=[].slice.call(tb.tBodies.length?tb.tBodies[0].rows:[]);
+      var keep={}; for(var c2=0;c2<MAXC;c2++) keep[c2]=1;
+      var editable=0;
+      rows.slice(0,6).forEach(function(r){ for(var c3=0;c3<r.cells.length;c3++){ var cl=r.cells[c3];
+        if(cl.querySelector('button,a,select,[onclick]')) keep[c3]=1;
+        if(cl.querySelector('input,textarea,[contenteditable]')) editable++; } });
+      var on=wide() && editable<3;
+      [hr].concat(rows).forEach(function(r){
+        if(r.cells.length!==n) return;
+        for(var c4=0;c4<n;c4++) r.cells[c4].classList.toggle('skp-hide', on && !keep[c4]);
+        if(r!==hr){ r.classList.toggle('skp-row', on); if(on && !r._skp){ r._skp=1; r.addEventListener('click',sheet); } }
+      });
+    }
+  }
+  function sheet(ev){
+    if(!wide()) return;
+    var tr=ev.currentTarget; if(!tr.classList.contains('skp-row')) return;
+    if(ev.target.closest('button,a,input,select,textarea,label,[onclick]')) return;
+    var tb=tr.closest('table'), hr=tb.tHead.rows[0], h='';
+    for(var c=0;c<tr.cells.length;c++){ var k=(hr.cells[c]&&hr.cells[c].textContent||'').trim(), v=(tr.cells[c].textContent||'').trim();
+      if(k||v) h+='<b>'+esc(k)+'</b><span>'+esc(v||'—')+'</span>'; }
+    var o=document.createElement('div'); o.id='skpSheet';
+    o.innerHTML='<div class="skp-b"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><b style="font-size:16px">Details</b><button type="button" style="border:0;background:#eef3f4;border-radius:10px;padding:8px 14px;font-weight:700">Close</button></div><div class="skp-g">'+h+'</div></div>';
+    o.addEventListener('click',function(e){ if(e.target===o||e.target.tagName==='BUTTON') o.remove(); });
+    document.body.appendChild(o);
+  }
+  function esc(x){ return String(x).replace(/[&<>"]/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function later(){ clearTimeout(t); t=setTimeout(fix,250); }
+  function start(){ fix(); new MutationObserver(later).observe(document.body,{childList:true,subtree:true}); window.addEventListener('resize',later); }
+  if(document.body) start(); else document.addEventListener('DOMContentLoaded',start);
+})();
+</script>
+<!-- /SK-GUARD -->
