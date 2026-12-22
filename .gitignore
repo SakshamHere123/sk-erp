@@ -1,0 +1,12 @@
+# built site (Vercel builds it from source)
+frontend/dist/
+# live settings are entered in Vercel / kept private
+frontend/source/shared/config.json
+# backups and local files
+backups/
+*.gpg
+*.csv
+.env*
+.DS_Store
+__pycache__/
+frontend/index.html
